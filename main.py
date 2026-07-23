@@ -20,9 +20,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# simple in-memory cache so we don't hammer the free-tier rate limit
 _cache = {}
-CACHE_TTL = 60  # seconds
+CACHE_TTL = 60
 
 
 async def fh_get(client: httpx.AsyncClient, path: str, params: dict):
@@ -74,13 +73,6 @@ async def report(ticker: str):
         to_d = datetime.utcnow()
         from_d = to_d - timedelta(days=10)
         earn_to = to_d + timedelta(days=90)
-
-        async def safe(coro):
-            try:
-                return await coro
-            except Exception:
-                return None
-
         quote, profile, news, rec, target, earnings, candles = await (
             _gather(client, ticker, from_d, to_d, earn_to)
         )
@@ -147,5 +139,21 @@ async def health():
     return {"status": "ok", "hasKey": bool(FINNHUB_KEY)}
 
 
-# Serve the frontend
+@app.get("/api/debug/{ticker}")
+async def debug(ticker: str):
+    ticker = ticker.upper().strip()
+    try:
+        async with httpx.AsyncClient() as client:
+            url = f"{BASE}/quote"
+            params = {"symbol": ticker, "token": FINNHUB_KEY}
+            r = await client.get(url, params=params, timeout=15)
+            return {
+                "requested_url": str(r.request.url).replace(FINNHUB_KEY, "***KEY***"),
+                "status_code": r.status_code,
+                "response_text": r.text,
+            }
+    except Exception as e:
+        return {"error_type": type(e).__name__, "error_message": str(e)}
+
+
 app.mount("/", StaticFiles(directory="static", html=True), name="static")
